@@ -1,36 +1,23 @@
-export interface User {
-  id: string;
-  email: string;
-  name: string;
-  plan: "free" | "pro" | "enterprise";
-  created_at: string;
-}
+// Aligned to backend/app/api/v1/schemas/all.py
 
-export interface TokenResponse {
-  access_token: string;
-  refresh_token: string;
-  token_type: string;
+// ---------- Chat ----------
+export interface SendMessageRequest {
+  session_id?: string;
+  message: string;
+  enable_web_search?: boolean;
+  enable_memory?: boolean;
+  kb_id?: string;
 }
 
 export interface Message {
   id: string;
-  role: "user" | "assistant" | "tool";
+  role: "user" | "assistant" | "system" | "tool";
   content: string;
-  tool_calls?: ToolCall[];
-  sources?: Source[];
-  tokens_used?: number;
-  latency_ms?: number;
+  tool_calls?: unknown[] | null;
+  sources?: unknown[] | null;
+  tokens_used?: number | null;
+  latency_ms?: number | null;
   created_at: string;
-}
-
-export interface ToolCall {
-  tool: string;
-  input: Record<string, unknown>;
-}
-
-export interface Source {
-  url: string;
-  title?: string;
 }
 
 export interface ChatSession {
@@ -41,15 +28,25 @@ export interface ChatSession {
   message_count: number;
   created_at: string;
   updated_at: string;
-  messages?: Message[];
 }
 
+export interface SessionDetail extends ChatSession {
+  messages: Message[];
+}
+
+// ---------- Memory ----------
 export interface MemoryFact {
   id: string;
   fact: string;
   category: string;
 }
 
+export interface AddMemoryRequest {
+  fact: string;
+  category?: string;
+}
+
+// ---------- Usage ----------
 export interface UsageSummary {
   total_messages: number;
   total_tokens_in: number;
@@ -58,11 +55,118 @@ export interface UsageSummary {
   period: string;
 }
 
-// SSE Event types
-export type SSEEvent =
-  | { type: "session"; session_id: string }
-  | { type: "tool_call"; tool: string; query: string }
-  | { type: "tool_result"; tool: string; sources: Source[] }
-  | { type: "token"; content: string }
-  | { type: "done"; full_response: string; sources: Source[]; tool_calls: ToolCall[]; latency_ms: number }
-  | { type: "error"; message: string };
+// ---------- Knowledge ----------
+export interface KnowledgeBase {
+  id: string;
+  name: string;
+  description: string | null;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentItem {
+  id: string;
+  kb_id: string;
+  filename: string;
+  file_type: string;
+  file_size: number | null;
+  status: string;
+  chunk_count: number;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// ---------- API Keys ----------
+export interface APIKeyItem {
+  id: string;
+  name: string;
+  provider: string;
+  is_active: boolean;
+  last_used: string | null;
+  created_at: string;
+  key_masked?: string | null;
+}
+
+export interface APIKeyCreateRequest {
+  name: string;
+  key: string;
+  provider: string;
+}
+
+// ---------- Analytics ----------
+export interface AnalyticsOverview {
+  total_sessions: number;
+  total_messages: number;
+  total_tokens_in: number;
+  total_tokens_out: number;
+  total_cost_usd: number;
+  avg_session_length: number;
+}
+
+export interface DailyUsage {
+  date: string;
+  messages: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost: number;
+}
+
+// ---------- Integrations ----------
+export interface IntegrationItem {
+  id: string;
+  name: string;
+  description: string | null;
+  category: string;
+  status: string;
+  last_sync: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IntegrationCreateRequest {
+  name: string;
+  description?: string;
+  category: string;
+  config?: Record<string, unknown>;
+}
+
+// ---------- Settings ----------
+export interface SettingsData {
+  assistant_name: string | null;
+  default_language: string | null;
+  timezone: string | null;
+  date_format: string | null;
+  enable_markdown: boolean;
+  auto_save: boolean;
+  show_suggestions: boolean;
+  enable_code_highlight: boolean;
+  theme: string | null;
+  primary_color: string | null;
+}
+
+// ---------- Profile ----------
+export interface ProfileData {
+  id: string;
+  email: string;
+  name: string | null;
+  plan: string;
+  created_at: string;
+  timezone: string | null;
+  language: string | null;
+}
+
+// ---------- SSE streaming tokens ----------
+export interface StreamToken {
+  type: "token" | "done" | "error" | "sources" | "metadata" | "tool_call" | "tool_result";
+  content?: string;
+  sources?: unknown[];
+  metadata?: Record<string, unknown>;
+  error?: string;
+  code?: string;
+  message?: string;
+  retryable?: boolean;
+  tool_calls?: unknown[];
+  latency_ms?: number;
+}

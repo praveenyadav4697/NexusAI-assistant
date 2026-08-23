@@ -1,16 +1,16 @@
 """Chat endpoints with SSE streaming."""
 import json
 import uuid
-from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.exceptions import NotFoundError
 from app.db.session import get_db
-from app.dependencies import get_current_user
+from app.dependencies import get_default_user
 from app.models import User, ChatSession, Message, UsageLog
 from app.agents.nexus_agent import run_agent_stream
 from app.memory.memory_manager import memory_manager
@@ -31,7 +31,7 @@ async def _auto_title(message: str) -> str:
 async def send_message(
     body: SendMessageRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_default_user),
 ):
     """Send a message and receive a streamed response via SSE."""
 
@@ -45,7 +45,7 @@ async def send_message(
         )
         session = result.scalar_one_or_none()
         if not session:
-            raise HTTPException(status_code=404, detail="Session not found")
+            raise NotFoundError("Session not found")
     else:
         session = ChatSession(
             user_id=current_user.id,
@@ -57,13 +57,13 @@ async def send_message(
 
     # Fetch conversation history
     history_result = await db.execute(
-        select(Message)
+        select(Message.role, Message.content)
         .where(Message.session_id == session.id)
         .order_by(Message.created_at.desc())
         .limit(20)
     )
-    messages_history = list(reversed(history_result.scalars().all()))
-    conversation = [{"role": m.role, "content": m.content} for m in messages_history]
+    messages_history = list(reversed(history_result.all()))
+    conversation = [{"role": row.role, "content": row.content} for row in messages_history]
 
     # Save user message
     user_msg = Message(
@@ -95,6 +95,8 @@ async def send_message(
             conversation_history=conversation,
             memory_context=memory_context,
             enable_web_search=body.enable_web_search,
+            user_id=str(current_user.id),
+            kb_id=str(body.kb_id) if body.kb_id else None,
         ):
             yield f"data: {json.dumps(event)}\n\n"
 
@@ -140,13 +142,23 @@ async def send_message(
 @router.get("/sessions", response_model=list[SessionResponse])
 async def list_sessions(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_default_user),
     archived: bool = False,
     skip: int = 0,
     limit: int = 50,
 ):
+    message_counts = (
+        select(
+            Message.session_id,
+            func.count(Message.id).label("message_count"),
+        )
+        .group_by(Message.session_id)
+        .subquery()
+    )
     result = await db.execute(
         select(ChatSession)
+        .add_columns(func.coalesce(message_counts.c.message_count, 0))
+        .outerjoin(message_counts, message_counts.c.session_id == ChatSession.id)
         .where(
             ChatSession.user_id == current_user.id,
             ChatSession.is_archived == archived,
@@ -155,17 +167,11 @@ async def list_sessions(
         .offset(skip)
         .limit(limit)
     )
-    sessions = result.scalars().all()
 
-    # Get message counts
     response = []
-    for s in sessions:
-        count_result = await db.execute(
-            select(func.count()).where(Message.session_id == s.id)
-        )
-        count = count_result.scalar() or 0
+    for s, count in result.all():
         data = SessionResponse.model_validate(s)
-        data.message_count = count
+        data.message_count = int(count or 0)
         response.append(data)
     return response
 
@@ -174,7 +180,7 @@ async def list_sessions(
 async def create_session(
     body: CreateSessionRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_default_user),
 ):
     session = ChatSession(user_id=current_user.id, title=body.title)
     db.add(session)
@@ -187,7 +193,7 @@ async def create_session(
 async def get_session(
     session_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_default_user),
 ):
     result = await db.execute(
         select(ChatSession)
@@ -196,7 +202,7 @@ async def get_session(
     )
     session = result.scalar_one_or_none()
     if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
+        raise NotFoundError("Session not found")
     return SessionDetailResponse.model_validate(session)
 
 
@@ -204,7 +210,7 @@ async def get_session(
 async def delete_session(
     session_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_default_user),
 ):
     result = await db.execute(
         select(ChatSession).where(
@@ -214,5 +220,5 @@ async def delete_session(
     )
     session = result.scalar_one_or_none()
     if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
+        raise NotFoundError("Session not found")
     await db.delete(session)

@@ -1,130 +1,202 @@
 "use client";
-import { useCallback, useRef } from "react";
-import { useChatStore } from "@/store/chatStore";
-import { chatApi } from "@/lib/api";
-import type { SSEEvent } from "@/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { chatApi } from "@/lib/endpoints";
+import { streamChatMessage } from "@/lib/stream";
+import type { Message, SendMessageRequest, StreamToken } from "@/types";
+import { useChatStore } from "@/store/chat";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const STREAM_FLUSH_MS = 50;
 
-export function useChat() {
-  const {
-    messages, streaming, activeSessionId,
-    appendMessage, startStreaming, appendToken,
-    setActiveTool, setSources, finishStreaming,
-    setActiveSession, addSession,
-  } = useChatStore();
+export function useSessions() {
+  const setSessions = useChatStore((s) => s.setSessions);
+  const sessions = useChatStore((s) => s.sessions);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await chatApi.listSessions();
+      setSessions(data);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load sessions");
+    } finally {
+      setLoading(false);
+    }
+  }, [setSessions]);
+
+  useEffect(() => {
+    if (sessions.length === 0) refresh();
+  }, [refresh, sessions.length]);
+
+  return { sessions, loading, error, refresh };
+}
+
+interface UseChatStreamArgs {
+  sessionId: string;
+  initialMessages?: Message[];
+}
+
+export function useChatStream({ sessionId, initialMessages = [] }: UseChatStreamArgs) {
+  const [messages, setMessages] = useState<Message[]>(initialMessages);
+  const [streaming, setStreaming] = useState(false);
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const sendMessage = useCallback(
-    async (content: string, options = { enableWebSearch: true, enableMemory: true }) => {
-      if (streaming.isStreaming) return;
+  useEffect(() => {
+    setMessages(initialMessages);
+  }, [sessionId, initialMessages]);
 
-      // Append user message immediately
-      appendMessage({
-        id: crypto.randomUUID(),
-        role: "user",
-        content,
-        created_at: new Date().toISOString(),
-      });
-
-      startStreaming();
-      abortRef.current = new AbortController();
-
-      const token = localStorage.getItem("access_token");
-      let fullResponse = "";
-
-      try {
-        const response = await fetch(`${API_URL}/api/v1/chat/message`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            session_id: activeSessionId,
-            message: content,
-            enable_web_search: options.enableWebSearch,
-            enable_memory: options.enableMemory,
-          }),
-          signal: abortRef.current.signal,
-        });
-
-        if (!response.ok || !response.body) {
-          throw new Error("Stream request failed");
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            if (!line.startsWith("data: ")) continue;
-            const raw = line.slice(6).trim();
-            if (!raw || raw === "[DONE]") continue;
-
-            try {
-              const event: SSEEvent = JSON.parse(raw);
-              switch (event.type) {
-                case "session":
-                  setActiveSession(event.session_id);
-                  break;
-                case "tool_call":
-                  setActiveTool(event.tool);
-                  break;
-                case "tool_result":
-                  setActiveTool(null);
-                  if (event.sources?.length) setSources(event.sources);
-                  break;
-                case "token":
-                  fullResponse += event.content;
-                  appendToken(event.content);
-                  break;
-                case "done":
-                  fullResponse = event.full_response || fullResponse;
-                  if (event.sources?.length) setSources(event.sources);
-                  break;
-                case "error":
-                  console.error("Agent error:", event.message);
-                  break;
-              }
-            } catch { /* skip malformed */ }
-          }
-        }
-      } catch (err: unknown) {
-        if ((err as Error).name !== "AbortError") {
-          console.error("Stream error:", err);
-        }
-      } finally {
-        finishStreaming(fullResponse || "Sorry, something went wrong.");
-      }
-    },
-    [streaming.isStreaming, activeSessionId, appendMessage, startStreaming,
-      appendToken, setActiveTool, setSources, finishStreaming, setActiveSession]
-  );
-
-  const stopStreaming = useCallback(() => {
+  const stop = useCallback(() => {
     abortRef.current?.abort();
+    abortRef.current = null;
+    setStreaming(false);
   }, []);
 
-  const loadSession = useCallback(async (sessionId: string) => {
-    const res = await chatApi.getSession(sessionId);
-    setActiveSession(sessionId);
-    useChatStore.getState().setMessages(res.data.messages ?? []);
-  }, [setActiveSession]);
+  useEffect(() => stop, [stop]);
 
-  const newSession = useCallback(() => {
-    setActiveSession(null);
-    useChatStore.getState().setMessages([]);
-  }, [setActiveSession]);
+  const send = useCallback(
+    async (text: string, opts: Partial<SendMessageRequest> = {}) => {
+      if (!text.trim()) return;
+      setError(null);
+      const userMsg: Message = {
+        id: crypto.randomUUID(),
+        role: "user",
+        content: text,
+        created_at: new Date().toISOString(),
+      };
+      const assistantId = crypto.randomUUID();
+      const assistantPlaceholder: Message = {
+        id: assistantId,
+        role: "assistant",
+        content: "",
+        created_at: new Date().toISOString(),
+      };
+      setMessages((m) => [...m, userMsg, assistantPlaceholder]);
+      setStreaming(true);
+      setStreamingMessageId(assistantId);
 
-  return { messages, streaming, sendMessage, stopStreaming, loadSession, newSession };
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      let pendingContent = "";
+      let flushTimer: ReturnType<typeof setTimeout> | null = null;
+      const flushPendingContent = () => {
+        if (flushTimer) {
+          clearTimeout(flushTimer);
+          flushTimer = null;
+        }
+        if (!pendingContent) return;
+        const chunk = pendingContent;
+        pendingContent = "";
+        setMessages((prev) =>
+          updateMessage(prev, assistantId, (message) => ({
+            ...message,
+            content: message.content + chunk,
+          })),
+        );
+      };
+      const scheduleFlush = () => {
+        if (flushTimer) return;
+        flushTimer = setTimeout(flushPendingContent, STREAM_FLUSH_MS);
+      };
+
+      try {
+        for await (const evt of streamChatMessage(
+          { session_id: sessionId, message: text, ...opts },
+          ctrl.signal,
+        )) {
+          if (evt.type === "token" && typeof evt.content === "string") {
+            pendingContent += evt.content;
+            scheduleFlush();
+          } else {
+            flushPendingContent();
+            handleEvent(evt, assistantId, setMessages);
+          }
+        }
+      } catch (e) {
+        if ((e as { name?: string })?.name !== "AbortError") {
+          setError(e instanceof Error ? e.message : "Stream failed");
+        }
+      } finally {
+        flushPendingContent();
+        setStreaming(false);
+        setStreamingMessageId(null);
+        abortRef.current = null;
+      }
+    },
+    [sessionId],
+  );
+
+  return { messages, setMessages, send, stop, streaming, streamingMessageId, error };
+}
+
+function handleEvent(
+  evt: StreamToken,
+  assistantId: string,
+  setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
+) {
+  if (evt.type === "tool_result" && evt.sources) {
+    setMessages((prev) =>
+      updateMessage(prev, assistantId, (message) => ({
+        ...message,
+        sources: evt.sources as Message["sources"],
+      })),
+    );
+  } else if (evt.type === "done") {
+    setMessages((prev) =>
+      updateMessage(prev, assistantId, (message) => {
+        const updates: Partial<Message> = {};
+        if (evt.sources) updates.sources = evt.sources as Message["sources"];
+        if (evt.tool_calls) updates.tool_calls = evt.tool_calls as Message["tool_calls"];
+        if (evt.latency_ms) updates.latency_ms = evt.latency_ms as number;
+        return { ...message, ...updates };
+      }),
+    );
+  } else if (evt.type === "error") {
+    const errMsg = evt.message || evt.error || "The request could not be completed.";
+    setMessages((prev) =>
+      updateMessage(prev, assistantId, (message) => ({
+        ...message,
+        content: message.content ? `${message.content}\n\n${errMsg}` : errMsg,
+      })),
+    );
+  }
+}
+
+function updateMessage(
+  messages: Message[],
+  id: string,
+  updater: (message: Message) => Message,
+) {
+  const index = messages.findIndex((message) => message.id === id);
+  if (index === -1) return messages;
+
+  const current = messages[index];
+  const updated = updater(current);
+  if (updated === current) return messages;
+
+  const next = messages.slice();
+  next[index] = updated;
+  return next;
+}
+
+export function useCreateSession() {
+  const [loading, setLoading] = useState(false);
+  const upsert = useChatStore((s) => s.upsertSession);
+
+  return useCallback(
+    async (title?: string) => {
+      setLoading(true);
+      try {
+        const session = await chatApi.createSession(title);
+        upsert(session);
+        return session;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [upsert],
+  );
 }

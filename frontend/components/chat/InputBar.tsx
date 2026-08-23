@@ -1,141 +1,143 @@
 "use client";
-import { useState, useRef, useCallback } from "react";
-import { Send, Square, Globe, Brain, ChevronDown } from "lucide-react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Send, Square, Globe, Brain } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-interface Props {
-  onSend: (message: string, opts: { enableWebSearch: boolean; enableMemory: boolean }) => void;
-  isStreaming: boolean;
-  onStop: () => void;
+export interface InputBarProps {
+  onSend: (text: string, opts: { enable_web_search: boolean; enable_memory: boolean }) => void;
+  streaming: boolean;
+  onStop?: () => void;
   disabled?: boolean;
 }
 
-export function InputBar({ onSend, isStreaming, onStop, disabled }: Props) {
-  const [value, setValue] = useState("");
-  const [webSearch, setWebSearch] = useState(true);
-  const [memory, setMemory] = useState(true);
-  const [showOptions, setShowOptions] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+export function InputBar({ onSend, streaming, onStop, disabled }: InputBarProps) {
+  const [text, setText] = useState("");
+  const [web, setWeb] = useState(true);
+  const [mem, setMem] = useState(true);
+  const ref = useRef<HTMLTextAreaElement>(null);
 
-  const handleSubmit = useCallback(() => {
-    const trimmed = value.trim();
-    if (!trimmed || isStreaming) return;
-    onSend(trimmed, { enableWebSearch: webSearch, enableMemory: memory });
-    setValue("");
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
-    }
-  }, [value, isStreaming, onSend, webSearch, memory]);
+  function submit(e?: FormEvent) {
+    e?.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed || streaming) return;
+    onSend(trimmed, { enable_web_search: web, enable_memory: mem });
+    setText("");
+    requestAnimationFrame(() => {
+      if (ref.current) ref.current.style.height = "auto";
+    });
+  }
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      handleSubmit();
+      submit();
     }
-  };
+  }
 
-  const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setValue(e.target.value);
-    const ta = textareaRef.current;
-    if (ta) {
-      ta.style.height = "auto";
-      ta.style.height = Math.min(ta.scrollHeight, 160) + "px";
-    }
-  };
-
-  const SUGGESTIONS = [
-    "What's the latest news today?",
-    "What's the weather like in Tokyo?",
-    "Explain quantum computing simply",
-    "Calculate compound interest: $10,000 at 7% for 10 years",
-  ];
+  function autoGrow() {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  }
 
   return (
-    <div className="border-t border-border bg-background/80 backdrop-blur-sm p-4">
-      {/* Suggestions (when empty) */}
-      {!value && !isStreaming && (
-        <div className="flex flex-wrap gap-2 mb-3">
-          {SUGGESTIONS.map((s) => (
-            <button
-              key={s}
-              onClick={() => setValue(s)}
-              className="text-xs px-3 py-1.5 rounded-full border border-border bg-muted text-muted-foreground hover:text-foreground hover:border-primary/40 transition"
-            >
-              {s}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="bg-card border border-border rounded-2xl overflow-hidden focus-within:border-primary/50 transition">
-        <textarea
-          ref={textareaRef}
-          value={value}
-          onChange={handleInput}
-          onKeyDown={handleKeyDown}
-          placeholder="Ask anything… (Shift+Enter for new line)"
-          disabled={disabled}
-          rows={1}
-          className="w-full px-4 pt-3.5 pb-2 bg-transparent text-sm resize-none focus:outline-none placeholder:text-muted-foreground min-h-[52px]"
-        />
-
-        <div className="flex items-center justify-between px-3 pb-3">
-          {/* Options */}
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setWebSearch((v) => !v)}
-              className={cn(
-                "flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition",
-                webSearch
-                  ? "bg-blue-500/15 text-blue-400 border border-blue-500/30"
-                  : "bg-muted text-muted-foreground border border-transparent"
-              )}
-            >
-              <Globe className="w-3 h-3" />
-              Web
-            </button>
-            <button
-              onClick={() => setMemory((v) => !v)}
-              className={cn(
-                "flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition",
-                memory
-                  ? "bg-purple-500/15 text-purple-400 border border-purple-500/30"
-                  : "bg-muted text-muted-foreground border border-transparent"
-              )}
-            >
-              <Brain className="w-3 h-3" />
-              Memory
-            </button>
-          </div>
-
-          {/* Send / Stop */}
-          {isStreaming ? (
-            <button
-              onClick={onStop}
-              className="w-8 h-8 rounded-full bg-red-500/20 border border-red-500/30 flex items-center justify-center text-red-400 hover:bg-red-500/30 transition"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
-            </button>
-          ) : (
-            <button
-              onClick={handleSubmit}
-              disabled={!value.trim() || disabled}
-              className={cn(
-                "w-8 h-8 rounded-full flex items-center justify-center transition",
-                value.trim()
-                  ? "bg-primary text-white hover:bg-primary/90"
-                  : "bg-muted text-muted-foreground cursor-not-allowed"
-              )}
-            >
-              <Send className="w-3.5 h-3.5" />
-            </button>
+    <form
+      onSubmit={submit}
+      className="border-t border-border/60 bg-background/80 backdrop-blur-xl"
+    >
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-4">
+        <div
+          className={cn(
+            "rounded-2xl bg-card/80 border border-border/60 p-3 transition-all duration-200",
+            "focus-within:border-primary/50 focus-within:shadow-[0_0_0_1px_rgba(108,60,255,0.15)]",
+            "backdrop-blur-sm",
           )}
+        >
+          <textarea
+            ref={ref}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              autoGrow();
+            }}
+            onKeyDown={onKeyDown}
+            rows={1}
+            placeholder="Message NexusAI…"
+            disabled={disabled}
+            className="w-full resize-none bg-transparent outline-none text-sm text-foreground placeholder:text-muted-foreground/50 px-2 py-1.5"
+          />
+          <div className="flex items-center justify-between gap-2 mt-2">
+            <div className="flex items-center gap-1.5">
+              <Chip
+                active={web}
+                onClick={() => setWeb((v) => !v)}
+                icon={<Globe className="h-3.5 w-3.5" />}
+                label="Web"
+              />
+              <Chip
+                active={mem}
+                onClick={() => setMem((v) => !v)}
+                icon={<Brain className="h-3.5 w-3.5" />}
+                label="Memory"
+              />
+            </div>
+            {streaming ? (
+              <Button
+                type="button"
+                size="icon"
+                variant="secondary"
+                onClick={onStop}
+                aria-label="Stop"
+              >
+                <Square className="h-3.5 w-3.5" />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="icon"
+                variant="gradient"
+                disabled={!text.trim() || disabled}
+                aria-label="Send"
+              >
+                <Send className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
         </div>
+        <p className="text-[11px] text-muted-foreground/60 text-center mt-2.5">
+          NexusAI can make mistakes. Verify important information.
+        </p>
       </div>
+    </form>
+  );
+}
 
-      <p className="text-center text-xs text-muted-foreground mt-2">
-        NexusAI can make mistakes. Verify important information.
-      </p>
-    </div>
+function Chip({
+  active,
+  onClick,
+  icon,
+  label,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-medium border transition-all duration-150",
+        active
+          ? "bg-primary/15 text-primary border-primary/30"
+          : "bg-muted/60 text-muted-foreground border-border/60 hover:text-foreground hover:bg-muted",
+      )}
+    >
+      {icon}
+      {label}
+    </button>
   );
 }

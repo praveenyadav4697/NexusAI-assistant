@@ -1,11 +1,12 @@
 from pydantic_settings import BaseSettings
-from typing import List
+from pydantic import field_validator
+from typing import List, Optional
 
 
 class Settings(BaseSettings):
     # App
     APP_NAME: str = "NexusAI"
-    DEBUG: bool = False
+    DEBUG: str = "false"
     SECRET_KEY: str = "change-me-in-production-super-secret-key"
     ALLOWED_ORIGINS: List[str] = ["http://localhost:3000"]
 
@@ -15,15 +16,9 @@ class Settings(BaseSettings):
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
 
-    # JWT
-    JWT_SECRET: str = "jwt-secret-change-in-production"
-    JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
-    REFRESH_TOKEN_EXPIRE_DAYS: int = 30
-
     # OpenAI
     OPENAI_API_KEY: str = ""
-    OPENAI_MODEL: str = "gpt-4o"
+    OPENAI_MODEL: str = "gpt-4o-mini"
     OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
 
     # Anthropic (optional fallback)
@@ -37,8 +32,19 @@ class Settings(BaseSettings):
     CHROMA_COLLECTION: str = "nexusai_memory"
 
     # Rate limiting
-    RATE_LIMIT_REQUESTS: int = 50
+    RATE_LIMIT_REQUESTS: int = 500
     RATE_LIMIT_WINDOW: int = 3600  # seconds
+
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def parse_debug(cls, v):
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        return str(v).lower()
+
+    @property
+    def debug_bool(self) -> bool:
+        return self.DEBUG in ("true", "1", "yes", "on")
 
     class Config:
         env_file = ".env"

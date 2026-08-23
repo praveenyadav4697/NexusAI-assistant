@@ -2,25 +2,7 @@
 import uuid
 from datetime import datetime
 from typing import Optional, List, Any
-from pydantic import BaseModel, EmailStr
-
-
-# Auth Schemas
-class RegisterRequest(BaseModel):
-    email: EmailStr
-    password: str
-    name: str = ""
-
-
-class LoginRequest(BaseModel):
-    email: EmailStr
-    password: str
-
-
-class TokenResponse(BaseModel):
-    access_token: str
-    refresh_token: str
-    token_type: str = "bearer"
+from pydantic import BaseModel
 
 
 class UserResponse(BaseModel):
@@ -40,6 +22,7 @@ class SendMessageRequest(BaseModel):
     message: str
     enable_web_search: bool = True
     enable_memory: bool = True
+    kb_id: Optional[uuid.UUID] = None
 
 
 class MessageResponse(BaseModel):
@@ -101,3 +84,163 @@ class UsageSummaryResponse(BaseModel):
     total_tokens_out: int
     total_cost_usd: float
     period: str
+
+
+# Knowledge Base Schemas
+class KnowledgeBaseCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+
+
+class KnowledgeBaseResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: Optional[str]
+    is_default: bool
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class KnowledgeBaseDetailResponse(KnowledgeBaseResponse):
+    pass
+
+
+# Document Schemas
+class DocumentResponse(BaseModel):
+    id: uuid.UUID
+    kb_id: uuid.UUID
+    filename: str
+    file_type: str
+    file_size: Optional[int]
+    status: str
+    chunk_count: int
+    error_message: Optional[str]
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# RAG Schemas
+class RAGSearchRequest(BaseModel):
+    query: str
+    kb_id: Optional[uuid.UUID] = None
+    top_k: int = 5
+
+
+class RAGSearchResult(BaseModel):
+    content: str
+    doc_id: str
+    relevance: float
+    kb_id: Optional[str] = None
+
+
+# API Key Schemas
+class APIKeyCreate(BaseModel):
+    name: str
+    key: str
+    provider: str
+
+
+class APIKeyResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    provider: str
+    is_active: bool
+    last_used: Optional[datetime]
+    created_at: datetime
+    key_masked: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class APIKeyDetailResponse(APIKeyResponse):
+    key: str
+
+
+# Analytics Schemas
+class AnalyticsOverviewResponse(BaseModel):
+    total_sessions: int
+    total_messages: int
+    total_tokens_in: int
+    total_tokens_out: int
+    total_cost_usd: float
+    avg_session_length: float
+
+
+class DailyUsageResponse(BaseModel):
+    date: str
+    messages: int
+    tokens_in: int
+    tokens_out: int
+    cost: float
+
+
+class IntegrationCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+    category: str
+    config: dict = {}
+
+
+class IntegrationResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: Optional[str]
+    category: str
+    status: str
+    last_sync: Optional[datetime]
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class IntegrationDetailResponse(IntegrationResponse):
+    config: dict
+
+
+class SettingsResponse(BaseModel):
+    assistant_name: Optional[str]
+    default_language: Optional[str]
+    timezone: Optional[str]
+    date_format: Optional[str]
+    enable_markdown: bool
+    auto_save: bool
+    show_suggestions: bool
+    enable_code_highlight: bool
+    theme: Optional[str]
+    primary_color: Optional[str]
+
+    class Config:
+        from_attributes = True
+
+
+class SettingsUpdateRequest(BaseModel):
+    assistant_name: Optional[str] = None
+    default_language: Optional[str] = None
+    timezone: Optional[str] = None
+    date_format: Optional[str] = None
+    enable_markdown: Optional[bool] = None
+    auto_save: Optional[bool] = None
+    show_suggestions: Optional[bool] = None
+    enable_code_highlight: Optional[bool] = None
+    theme: Optional[str] = None
+    primary_color: Optional[str] = None
+
+
+class ProfileResponse(UserResponse):
+    timezone: Optional[str] = None
+    language: Optional[str] = None
+
+
+class ProfileUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    timezone: Optional[str] = None
+    language: Optional[str] = None

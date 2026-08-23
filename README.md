@@ -77,7 +77,8 @@ nexusai/
 ## ⚙️ Environment Variables
 | Variable | Description |
 |---|---|
-| `OPENAI_API_KEY` | OpenAI API key for GPT-4o |
+| `OPENAI_API_KEY` | OpenAI API key for the configured chat model |
+| `OPENAI_MODEL` | Chat model, defaulting to `gpt-4o-mini` |
 | `TAVILY_API_KEY` | Tavily search API key |
 | `DATABASE_URL` | PostgreSQL connection string |
 | `REDIS_URL` | Redis URL |

@@ -41,13 +41,14 @@ class MemoryManager:
     async def search_memory(self, user_id: str, query: str, top_k: int = 5) -> List[dict]:
         """Search user memory by semantic similarity."""
         collection = self._get_collection(user_id)
-        if collection.count() == 0:
+        collection_count = collection.count()
+        if collection_count == 0:
             return []
 
         query_embedding = await self.embeddings.aembed_query(query)
         results = collection.query(
             query_embeddings=[query_embedding],
-            n_results=min(top_k, collection.count()),
+            n_results=min(top_k, collection_count),
             include=["documents", "metadatas", "distances"],
         )
 

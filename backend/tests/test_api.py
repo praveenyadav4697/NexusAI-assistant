@@ -119,6 +119,19 @@ async def test_list_sessions(client):
 
 
 @pytest.mark.asyncio
+async def test_list_documents_without_knowledge_base(client):
+    r = await client.post("/api/v1/auth/register", json={
+        "email": "documents@example.com", "password": "pass123", "name": "Documents"
+    })
+    token = r.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r = await client.get("/api/v1/documents", headers=headers)
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+@pytest.mark.asyncio
 async def test_delete_session(client):
     r = await client.post("/api/v1/auth/register", json={
         "email": "del@example.com", "password": "pass123", "name": "D"
@@ -134,3 +147,135 @@ async def test_delete_session(client):
 
     r = await client.get(f"/api/v1/chat/sessions/{sid}", headers=headers)
     assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_dashboard_summary(client):
+    r = await client.post("/api/v1/auth/register", json={
+        "email": "dash@example.com", "password": "pass123", "name": "Dash"
+    })
+    token = r.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r = await client.get("/api/v1/dashboard/summary", headers=headers)
+    assert r.status_code == 200
+    data = r.json()
+    for key in ("total_conversations", "documents_indexed", "api_calls",
+                "success_rate", "avg_response_time", "conversations_change",
+                "documents_change", "api_calls_change"):
+        assert key in data
+
+
+@pytest.mark.asyncio
+async def test_dashboard_metrics(client):
+    r = await client.post("/api/v1/auth/register", json={
+        "email": "metrics@example.com", "password": "pass123", "name": "Metrics"
+    })
+    token = r.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r = await client.get("/api/v1/dashboard/metrics", headers=headers)
+    assert r.status_code == 200
+    data = r.json()
+    for key in ("conversations_over_time", "top_documents",
+                "usage_by_model", "source_distribution"):
+        assert key in data
+
+
+@pytest.mark.asyncio
+async def test_integrations_crud(client):
+    r = await client.post("/api/v1/auth/register", json={
+        "email": "int@example.com", "password": "pass123", "name": "Int"
+    })
+    token = r.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r = await client.post("/api/v1/integrations", json={
+        "name": "Slack",
+        "description": "Team chat",
+        "category": "messaging",
+        "config": {"webhook": "https://example.com/hook"},
+    }, headers=headers)
+    assert r.status_code == 201
+    integration = r.json()
+    iid = integration["id"]
+    assert integration["name"] == "Slack"
+
+    r = await client.get("/api/v1/integrations", headers=headers)
+    assert r.status_code == 200
+    assert any(i["id"] == iid for i in r.json())
+
+    r = await client.put(f"/api/v1/integrations/{iid}", json={"name": "Slack v2"}, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["name"] == "Slack v2"
+
+    r = await client.delete(f"/api/v1/integrations/{iid}", headers=headers)
+    assert r.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_settings_get_update(client):
+    r = await client.post("/api/v1/auth/register", json={
+        "email": "settings@example.com", "password": "pass123", "name": "Settings"
+    })
+    token = r.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r = await client.get("/api/v1/settings", headers=headers)
+    assert r.status_code == 200
+
+    r = await client.put("/api/v1/settings", json={"assistant_name": "Nexus"}, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["assistant_name"] == "Nexus"
+
+
+@pytest.mark.asyncio
+async def test_profile(client):
+    r = await client.post("/api/v1/auth/register", json={
+        "email": "profile@example.com", "password": "pass123", "name": "Profile"
+    })
+    token = r.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r = await client.get("/api/v1/profile", headers=headers)
+    assert r.status_code == 200
+    assert r.json()["email"] == "profile@example.com"
+
+
+@pytest.mark.asyncio
+async def test_analytics_conversations(client):
+    r = await client.post("/api/v1/auth/register", json={
+        "email": "analytics@example.com", "password": "pass123", "name": "Analytics"
+    })
+    token = r.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r = await client.get("/api/v1/analytics/conversations", headers=headers)
+    assert r.status_code == 200
+    assert isinstance(r.json(), list)
+
+
+@pytest.mark.asyncio
+async def test_api_keys_crud(client):
+    r = await client.post("/api/v1/auth/register", json={
+        "email": "keys@example.com", "password": "pass123", "name": "Keys"
+    })
+    token = r.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r = await client.post("/api/v1/api-keys", json={
+        "name": "OpenAI Key",
+        "key": "secret-value",
+        "provider": "openai",
+    }, headers=headers)
+    assert r.status_code == 201
+    key = r.json()
+    assert key["key"].startswith("nxus_")
+    kid = key["id"]
+
+    r = await client.get("/api/v1/api-keys", headers=headers)
+    assert r.status_code == 200
+    assert isinstance(r.json(), list)
+
+    r = await client.delete(f"/api/v1/api-keys/{kid}", headers=headers)
+    assert r.status_code == 204
