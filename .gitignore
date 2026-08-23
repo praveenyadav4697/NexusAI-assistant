@@ -1,0 +1,15 @@
+node_modules/
+__pycache__/
+*.pyc
+test_nexusai.db
+venv/
+.env
+.DS_Store
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.next
+test_nexusai.db
+tests/__pycache__/
+test_api.py
