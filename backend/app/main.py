@@ -5,6 +5,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from app.api.v1.router import api_router
 from app.config import settings
+from app.core.error_handlers import register_exception_handlers
 from app.db.session import engine
 from app.models import Base
 
@@ -36,6 +37,8 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 app.include_router(api_router, prefix="/api/v1")
+
+register_exception_handlers(app)
 
 
 @app.get("/health")
